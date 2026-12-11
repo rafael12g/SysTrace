@@ -1,0 +1,71 @@
+{
+  "kernel": "7.3.8-300.fc45.x86_64",
+  "arch": "x86_64",
+  "binary_bytes": 1165000,
+  "startup_ms": [
+    2.598,
+    1.933,
+    1.332,
+    1.664,
+    1.226,
+    1.852,
+    1.928,
+    2.174,
+    2.573,
+    2.911,
+    2.215,
+    2.319,
+    2.338,
+    2.469,
+    3.135
+  ],
+  "median_ms": 2.215,
+  "overview": {
+    "first_ms": 2.978,
+    "seconds": 30.007,
+    "cpu_pct": 0.1099,
+    "rss_kib": 3300,
+    "peak_kib": 3300,
+    "voluntary_switches": 27,
+    "read_calls": 1013,
+    "storage_writes": 0,
+    "threads": 1,
+    "tty_bytes": 18430
+  },
+  "eco": {
+    "first_ms": 4.697,
+    "seconds": 30.017,
+    "cpu_pct": 0.0218,
+    "rss_kib": 3356,
+    "peak_kib": 3356,
+    "voluntary_switches": 4,
+    "read_calls": 170,
+    "storage_writes": 0,
+    "threads": 1,
+    "tty_bytes": 4584
+  },
+  "paused": {
+    "first_ms": 4.913,
+    "seconds": 30.025,
+    "cpu_pct": 0.0156,
+    "rss_kib": 3252,
+    "peak_kib": 3252,
+    "voluntary_switches": 3,
+    "read_calls": 104,
+    "storage_writes": 0,
+    "threads": 1,
+    "tty_bytes": 2346
+  },
+  "processes": {
+    "first_ms": 6.815,
+    "seconds": 30.011,
+    "cpu_pct": 0.151,
+    "rss_kib": 3240,
+    "peak_kib": 3240,
+    "voluntary_switches": 28,
+    "read_calls": 2147,
+    "storage_writes": 0,
+    "threads": 1,
+    "tty_bytes": 4612
+  }
+}

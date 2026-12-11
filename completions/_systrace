@@ -1,0 +1,9 @@
+#compdef systrace
+_arguments \
+ '1:command:(dashboard processes energy network audit boot benchmark compare snapshot report config doctor)' \
+ '--theme[Palette]:theme:(midnight monochrome nord catppuccin oled matrix cern)' \
+ '--interval[Refresh seconds]:seconds' '--help[Help]' '--json[JSON]' '--once[Text]' \
+ '--eco[Power saving]' '--no-color[Disable colors]' '--version[Version]' \
+ '--group[Group tasks]' '--tree[Process tree]' '--search[Filter]:query' \
+ '--duration[Seconds]:duration' '--name[Recording]:name' '--anonymous[Privacy mode]' \
+ '--output[HTML path]:file:_files' '--ping[Probe a host]:destination' '*:argument:(save diff)'

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="284" viewBox="0 0 1040 284" role="img" aria-label="CPU and memory use on Fedora">
+<rect width="1040" height="284" fill="#0b121e" rx="8"/>
+<g fill="#e1edfc" font-family="monospace" font-size="18">
+<text x="30" y="46" fill="#8299b6">PTY / 110×28</text>
+<text x="216" y="46">CPU · % of one core</text>
+<text x="630" y="46">Resident memory · MiB</text>
+<text x="30" y="93">OVERVIEW</text>
+<path d="M216 87h142.87" stroke="#54e4c5" stroke-width="13"/>
+<text x="480" y="93">0.1099%</text>
+<path d="M630 87h232.03" stroke="#ff9963" stroke-width="13"/>
+<text x="922" y="93">3.22</text>
+<text x="30" y="141">PROCESSES</text>
+<path d="M216 135h196.30" stroke="#54e4c5" stroke-width="13"/>
+<text x="480" y="141">0.1510%</text>
+<path d="M630 135h227.81" stroke="#ff9963" stroke-width="13"/>
+<text x="922" y="141">3.16</text>
+<text x="30" y="189">ECO</text>
+<path d="M216 183h28.34" stroke="#54e4c5" stroke-width="13"/>
+<text x="480" y="189">0.0218%</text>
+<path d="M630 183h235.97" stroke="#ff9963" stroke-width="13"/>
+<text x="922" y="189">3.28</text>
+<text x="30" y="237">PAUSED</text>
+<path d="M216 231h20.28" stroke="#54e4c5" stroke-width="13"/>
+<text x="480" y="237">0.0156%</text>
+<path d="M630 231h228.66" stroke="#ff9963" stroke-width="13"/>
+<text x="922" y="237">3.18</text>
+</g></svg>

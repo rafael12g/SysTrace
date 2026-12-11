@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 344" width="1280" height="344" role="img" aria-label="SysTrace · Linux performance and energy monitor">
+<defs>
+ <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" stroke="#203348" fill="none"/><circle r="1.8" fill="#426077"/></pattern>
+ <linearGradient id="wash"><stop stop-color="#0b121e"/><stop offset=".44" stop-color="#0b121e"/><stop offset="1" stop-color="#0b121e" stop-opacity=".08"/></linearGradient>
+ <path id="signal" d="M660 218h64l34-34h47l44-44h29l74-74h46l32 32h52l56 56h142"/>
+</defs>
+<path fill="#0b121e" d="M0 0h1280v344H0z"/>
+<path fill="url(#grid)" d="M0 0h1280v344H0z"/>
+<path fill="url(#wash)" d="M0 0h1280v344H0z"/>
+<g fill="none" stroke="#54e4c5" stroke-width="2">
+<use href="#signal" opacity=".12" y="126"/><use href="#signal" opacity=".16" y="112"/><use href="#signal" opacity=".2" y="98"/>
+<use href="#signal" opacity=".24" y="84"/><use href="#signal" opacity=".3" y="70"/><use href="#signal" opacity=".4" y="56"/>
+<use href="#signal" opacity=".55" y="42"/><use href="#signal" opacity=".7" y="28"/><use href="#signal" opacity=".85" y="14"/>
+<use href="#signal" stroke-width="4"/></g>
+<path d="M976 32v278" stroke="#ff9963" stroke-width="1.5" stroke-dasharray="4 5"/>
+<rect x="968" y="58" width="16" height="16" fill="#ff9963"/>
+<g transform="translate(22 77)"><path fill="none" stroke="#54e4c5" stroke-width="16" d="M119 35H58L34 59V78H126V101L102 125H40"/><path fill="#ff9963" d="M73 46h16L66 114H50zM101 46h16L94 114H78z"/></g>
+<g font-family="DejaVu Sans Mono,monospace">
+<text x="53" y="56" fill="#7892af" font-size="16" letter-spacing="3">LINUX   /   SYSTEM OBSERVABILITY</text>
+<text x="183" y="197" fill="#e1edfc" font-size="102" font-weight="700" letter-spacing="-6">SysTrace</text>
+<text x="54" y="270" fill="#adbed7" font-size="23">Performance and energy in your terminal</text>
+<text x="994" y="50" fill="#ff9963" font-size="14" letter-spacing="3">SAMPLE</text>
+</g>
+<path fill="#54e4c5" d="M0 333h208v11H0z"/><path fill="#ff9963" d="M212 333h32v11h-32z"/>
+</svg>
