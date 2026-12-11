@@ -1,0 +1,23 @@
+pkgname=systrace
+pkgver=0.1.0.alpha.1
+pkgrel=1
+pkgdesc='Local Linux performance and energy monitor'
+arch=('x86_64')
+url='https://github.com/rafael12g/SysTrace'
+license=('GPL-3.0-only')
+depends=('glibc' 'gcc-libs')
+makedepends=('cargo')
+# Run makepkg from the repository root with -p packaging/PKGBUILD.
+build() {
+    cd "$startdir"
+    cargo build --release --locked
+}
+check() {
+    cd "$startdir"
+    cargo test --locked
+}
+package() {
+    cd "$startdir"
+    install -Dm755 target/release/systrace "$pkgdir/usr/bin/systrace"
+    install -Dm644 -t "$pkgdir/usr/share/licenses/systrace" LICENSE THIRD_PARTY.txt
+}

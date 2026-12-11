@@ -5,16 +5,16 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const LABELS: [&str; 10] = [
+const LABELS: [&str; 11] = [
     "RAM MiB", "CPU %", "Battery W", "Package W", "CPU °C",
-    "Read KiB/s", "Write KiB/s", "RX KiB/s", "TX KiB/s", "Interrupts/s",
+    "Read KiB/s", "Write KiB/s", "RX KiB/s", "TX KiB/s", "Interrupts/s", "CPU0 idle entries/s",
 ];
 
 #[derive(Serialize, Deserialize)]
 struct Point {
     end_s: f64,
     dt: f64,
-    values: [Option<f64>; 10],
+    values: [Option<f64>; 11],
 }
 
 fn point(s: linux::Sample, last_w: Option<f64>) -> Point {
@@ -25,7 +25,7 @@ fn point(s: linux::Sample, last_w: Option<f64>) -> Point {
             s.memory.used_kib.map(|n| kib(n as f64)), s.cpu_pct,
             last_w.zip(s.discharge_w).map(|(a, b)| (a + b) / 2.),
             s.package_w, s.cpu_temp_c, s.read_bps.map(kib), s.write_bps.map(kib),
-            s.rx_bps.map(kib), s.tx_bps.map(kib), s.irq_s,
+            s.rx_bps.map(kib), s.tx_bps.map(kib), s.irq_s, s.idle_entries_cpu0_s,
         ],
     }
 }
@@ -68,7 +68,7 @@ pub fn record(name: &str, duration: u64, interval: u64) -> Result<Value> {
     let file = store::path("run", name)?;
     if file.try_exists()? { return Err("run already exists, use a unique --name".into()); }
     let mut sampler = linux::Sampler::new();
-    let first = sampler.sample(false);
+    let first = sampler.sample(true);
     let mut last_w = first.discharge_w;
     let conditions = json!({
         "start_unix": SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
@@ -85,7 +85,7 @@ pub fn record(name: &str, duration: u64, interval: u64) -> Result<Value> {
     let mut next = step.min(end);
     loop {
         std::thread::sleep(next.saturating_sub(start.elapsed()));
-        let s = sampler.sample(false);
+        let s = sampler.sample(true);
         let w = s.discharge_w;
         run.points.push(point(s, last_w));
         last_w = w;
@@ -145,6 +145,14 @@ pub fn report(a: &str, b: Option<&str>, output: &Path, anonymous: bool) -> Resul
             details.push_str(&format!("<details><summary>{name} · Conditions</summary><pre>{cond}</pre></details>"));
         }
     }
+    if let Some(second) = &two {
+        for (i, name) in [(2, "Battery"), (3, "Package")] {
+            let wh = |run: &Run| metric(&run.points, i).map(|m| m.mean * m.coverage_s / 3600.);
+            if let (Some(a), Some(b)) = (wh(&one), wh(second)) {
+                html.push_str(&format!("<p>Δ {name} energy {:+.5} Wh (check coverage)</p>", b - a));
+            }
+        }
+    }
     for (i, label) in LABELS.iter().enumerate() {
         let x = metric(&one.points, i);
         let y = two.as_ref().and_then(|r| metric(&r.points, i));
@@ -156,8 +164,7 @@ pub fn report(a: &str, b: Option<&str>, output: &Path, anonymous: bool) -> Resul
             if let Some(r) = &two { html.push_str(&graph(r, i, max, "#ff995e")); }
             html.push_str("</svg>");
         }
-        for (m, name) in [(&x, names.0), (&y, names.1)] {
-            if name == names.1 && two.is_none() && name != names.0 { continue; }
+        for (m, name) in [(&x, names.0), (&y, names.1)].into_iter().take(1 + usize::from(two.is_some())) {
             let stats = m.as_ref().map(|v| format!("mean {:.3} · peak {:.3} · {:.2} s covered", v.mean, v.peak, v.coverage_s)).unwrap_or("unavailable".into());
             html.push_str(&format!("<p>{name} &nbsp; {stats}</p>"));
         }
@@ -177,7 +184,7 @@ mod tests {
     use super::*;
     #[test]
     fn partial_intervals() {
-        let p = |dt, n| Point { end_s: dt, dt, values: [n; 10] };
+        let p = |dt, n| Point { end_s: dt, dt, values: [n; 11] };
         let m = metric(&[p(1., Some(20.)), p(3., Some(4.)), p(2., None)], 0).unwrap();
         assert_eq!((m.mean, m.coverage_s, m.peak), (8., 4., 20.));
         assert_eq!(escape("</pre>"), "&lt;/pre&gt;");

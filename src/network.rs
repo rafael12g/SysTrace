@@ -59,6 +59,7 @@ fn endpoint(s: &str) -> Option<String> {
 #[derive(Serialize)]
 pub struct Network {
     pub addresses: Option<BTreeMap<String, Vec<String>>>,
+    pub ipv6_proc: Option<BTreeMap<String, Vec<String>>>,
     pub dns: Option<Vec<String>>,
     pub routes_v4: Option<Vec<String>>,
     pub sockets: BTreeMap<String, Option<Vec<String>>>,
@@ -106,7 +107,19 @@ pub fn inspect(target: Option<&str>) -> Result<Network, String> {
                 names.zip(b.split_whitespace().skip(1)).map(|(k, v)| (k.into(), v.into())).collect());
         }
     }
-    Ok(Network { addresses: addresses(), dns, routes_v4, sockets, stats, latency })
+    let ipv6_proc = read("/proc/net/if_inet6").map(|text| {
+        let mut map = BTreeMap::<_, Vec<_>>::new();
+        for row in text.lines() {
+            let mut fields = row.split_whitespace();
+            if let (Some(hex), Some(name)) = (fields.next(), fields.nth(4)) {
+                if let Ok(value) = u128::from_str_radix(hex, 16) {
+                    map.entry(name.to_string()).or_default().push(Ipv6Addr::from(value).to_string());
+                }
+            }
+        }
+        map
+    });
+    Ok(Network { addresses: addresses(), ipv6_proc, dns, routes_v4, sockets, stats, latency })
 }
 
 #[cfg(test)]

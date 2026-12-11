@@ -179,6 +179,7 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
     let value = match action {
         Action::Dashboard => json!(pair(true)),
         Action::Energy => {
+            let sources = energy::wake_sources();
             let prev = audit::irqs();
             let s = pair(true);
             let mut deltas: Vec<_> = audit::irqs().into_iter().filter_map(|(id, count)| {
@@ -187,7 +188,7 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
             }).collect();
             deltas.sort_by(|a, b| b.cmp(a));
             deltas.truncate(12);
-            json!({"sample":s, "power":energy::info(), "irq_deltas_not_wakeups":deltas})
+            json!({"sample":s, "power":energy::info(), "irq_deltas_not_wakeups":deltas, "suspend_wakeup_counts":sources})
         }
         Action::Processes { group, tree, search } => {
             let mut previous = Default::default();

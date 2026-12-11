@@ -253,7 +253,7 @@ impl Ui {
                 clean(key), rate(v.rx_bps), rate(v.tx_bps), v.errors, v.drops)));
         }
         if let Some(n) = &self.net {
-            rows.push(line(2, format!("  IP   {:?}", n.addresses)));
+            rows.push(line(2, format!("  IP   {:?}", n.addresses.as_ref().or(n.ipv6_proc.as_ref()))));
             rows.push(line(2, format!("  DNS  {:?}", n.dns)));
             for route in n.routes_v4.iter().flatten() { rows.push(line(2, format!("  {route}"))); }
             for (proto, sockets) in &n.sockets {
@@ -266,6 +266,8 @@ impl Ui {
 
     fn frame(&mut self, s: &Sample, cfg: &Settings, w: usize, h: usize) -> Vec<Row> {
         if w < 46 || h < 10 {
+            self.selected = None;
+            self.confirm = None;
             return vec![line(0, " SYS/TRACE"), line(1, format!(" CPU {}  RAM {}", num(s.cpu_pct, "%"), gib(s.memory.used_kib))),
                 line(2, " Resize to 46×10 · q quit")];
         }

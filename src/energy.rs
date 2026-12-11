@@ -141,6 +141,17 @@ pub fn idle_entries(paths: &[std::path::PathBuf]) -> Option<u64> {
     paths.iter().map(|p| number(p.join("usage"))).sum()
 }
 
+pub fn wake_sources() -> BTreeMap<String, Option<u64>> {
+    let mut entries = BTreeMap::new();
+    for p in dirs("/sys/class/wakeup") {
+        if let Some(name) = read(p.join("name")) {
+            let key = format!("{} {name}", p.file_name().unwrap().to_string_lossy());
+            entries.insert(key, number(p.join("wakeup_count")));
+        }
+    }
+    entries
+}
+
 pub fn package() -> Option<(u64, u64)> {
     let p = Path::new("/sys/class/powercap/intel-rapl:0");
     if !read(p.join("name"))?.starts_with("package") { return None; }
