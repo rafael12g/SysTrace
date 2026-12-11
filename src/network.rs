@@ -1,15 +1,114 @@
 use crate::linux::read;
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::ffi::CStr;
+use std::ffi::{CStr, CString, OsStr, OsString};
+use std::fs;
 use std::net::{Ipv4Addr, Ipv6Addr};
+use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
-pub fn local(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new("/usr/bin/timeout").arg("4").arg(format!("/usr/bin/{program}"))
-        .args(args).env("LC_ALL", "C").env("SYSTEMD_COLORS", "0").env("SYSTEMD_PAGER", "")
+fn privileged() -> bool {
+    // SAFETY: these calls query the current process and take no pointers.
+    if unsafe { libc::geteuid() == 0 || libc::getuid() == 0 || libc::getauxval(libc::AT_SECURE) != 0 } {
+        return true;
+    }
+    // Ambient capabilities survive exec even without AT_SECURE.
+    read("/proc/self/status").is_none_or(|status| {
+        status.lines().find_map(|line| line.strip_prefix("CapAmb:"))
+            .and_then(|caps| u64::from_str_radix(caps.trim(), 16).ok()) != Some(0)
+    })
+}
+
+fn read_only(path: &Path) -> bool {
+    let Ok(path) = CString::new(path.as_os_str().as_encoded_bytes()) else { return false; };
+    let mut info = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: path is NUL-terminated and statvfs initializes info on success.
+    unsafe { libc::statvfs(path.as_ptr(), info.as_mut_ptr()) == 0 &&
+        info.assume_init().f_flag & libc::ST_RDONLY != 0 }
+}
+
+fn trusted_path(path: &Path) -> bool {
+    // Check each component before traversing it, including symlink targets.
+    let mut remaining = path.to_path_buf();
+    let mut resolved = PathBuf::new();
+    'resolve: for _ in 0..=40 {
+        let mut components = remaining.components();
+        while let Some(component) = components.next() {
+            if component == Component::ParentDir {
+                resolved.pop();
+                continue;
+            }
+            resolved.push(component.as_os_str());
+            let Ok(info) = fs::symlink_metadata(&resolved) else { return false; };
+            if info.uid() != 0 { return false; }
+            if info.is_symlink() {
+                let Ok(target) = fs::read_link(&resolved) else { return false; };
+                remaining = target.join(components.as_path());
+                resolved.pop();
+                continue 'resolve;
+            }
+            // NixOS can mount the system store read-only despite its mode bits.
+            if info.mode() & 0o022 != 0 && !read_only(&resolved) { return false; }
+        }
+        return fs::canonicalize(path).is_ok_and(|actual| actual == resolved);
+    }
+    false
+}
+
+fn executable(program: &str, paths: &[PathBuf], privileged: bool) -> Option<PathBuf> {
+    paths.iter().map(|dir| dir.join(program)).find(|path| {
+        if privileged && !trusted_path(path) { return false; }
+        if !fs::metadata(path).is_ok_and(|info| info.is_file()) { return false; }
+        let Ok(path) = CString::new(path.as_os_str().as_encoded_bytes()) else { return false; };
+        // SAFETY: path is NUL-terminated. Check access with the effective IDs used for exec.
+        unsafe { libc::faccessat(libc::AT_FDCWD, path.as_ptr(), libc::X_OK, libc::AT_EACCESS) == 0 }
+    })
+}
+
+fn local_with_path(program: &str, args: &[&str], path: &OsStr, privileged: bool) -> Option<String> {
+    let paths: Vec<_> = std::env::split_paths(path)
+        .filter(|dir| dir.is_absolute() && (!privileged || (trusted_path(dir) && dir.is_dir())))
+        .collect();
+    let timeout = executable("timeout", &paths, privileged)?;
+    let program = executable(program, &paths, privileged)?;
+    let mut command = Command::new(timeout);
+    if privileged {
+        command.env("PATH", std::env::join_paths(&paths).ok()?);
+    }
+    let output = command.arg("4").arg(program).args(args)
+        .env("LC_ALL", "C").env("SYSTEMD_COLORS", "0").env("SYSTEMD_PAGER", "")
         .output().ok()?;
     output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+fn default_path() -> Option<OsString> {
+    // SAFETY: the first call queries the required length, including the NUL.
+    // The second call has a writable buffer of that length.
+    unsafe {
+        let len = libc::confstr(libc::_CS_PATH, std::ptr::null_mut(), 0);
+        if len == 0 { return None; }
+        let mut path = vec![0u8; len];
+        if libc::confstr(libc::_CS_PATH, path.as_mut_ptr().cast(), len) != len { return None; }
+        path.truncate(len - 1);
+        Some(OsString::from_vec(path))
+    }
+}
+
+fn search_path(path: Option<OsString>, privileged: bool) -> Option<OsString> {
+    if !privileged { return path.or_else(default_path); }
+
+    // A user can populate a Nix store with root-owned files. Trust the system profile.
+    let nixos = [PathBuf::from("/run/wrappers/bin"), PathBuf::from("/run/current-system/sw/bin")];
+    let default = default_path().unwrap_or_default();
+    std::env::join_paths(nixos.into_iter().chain(std::env::split_paths(&default))).ok()
+}
+
+pub fn local(program: &str, args: &[&str]) -> Option<String> {
+    let privileged = privileged();
+    let path = search_path(std::env::var_os("PATH"), privileged)?;
+    local_with_path(program, args, &path, privileged)
 }
 
 fn addresses() -> Option<BTreeMap<String, Vec<String>>> {
@@ -125,6 +224,75 @@ pub fn inspect(target: Option<&str>) -> Result<Network, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    struct CommandPath(PathBuf);
+
+    impl CommandPath {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("systrace-test-{}-{name}", std::process::id()));
+            fs::create_dir(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn script(&self, name: &str, body: &str) {
+            let paths: Vec<_> = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+                .filter(|dir| dir.is_absolute()).collect();
+            let shell = executable("sh", &paths, false).unwrap();
+            let path = self.0.join(name);
+            fs::write(&path, format!("#!{}\n{body}\n", shell.display())).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    impl Drop for CommandPath {
+        fn drop(&mut self) { fs::remove_dir_all(&self.0).unwrap(); }
+    }
+
+    #[test]
+    fn resolves_commands_in_path_order() {
+        let first = CommandPath::new("command-first");
+        let second = CommandPath::new("command-second");
+        fs::write(first.0.join("timeout"), "not executable").unwrap();
+        first.script("probe", r#"
+            case "$0" in */ping) ;; *) exit 1 ;; esac
+            test "$LC_ALL" = C && test "$SYSTEMD_COLORS" = 0 && test -z "$SYSTEMD_PAGER" || exit 1
+            printf '  first: %s\n' "$1"
+        "#);
+        symlink("probe", first.0.join("ping")).unwrap();
+        second.script("timeout", r#"
+            test "$1" = 4 || exit 1
+            case "$2" in /*) ;; *) exit 1 ;; esac
+            shift
+            exec "$@"
+        "#);
+        second.script("ping", "exit 1");
+        let path = std::env::join_paths([&first.0, &second.0]).unwrap();
+        assert_eq!(local_with_path("ping", &["two words"], &path, false).as_deref(), Some("first: two words"));
+        let reversed = std::env::join_paths([&second.0, &first.0]).unwrap();
+        assert_eq!(local_with_path("ping", &[], &reversed, false), None);
+    }
+
+    #[test]
+    fn missing_commands_are_unavailable() {
+        let dir = CommandPath::new("command-missing");
+        dir.script("ping", "exit 0");
+        assert_eq!(local_with_path("ping", &[], dir.0.as_os_str(), false), None);
+        dir.script("timeout", "printf 'unexpected timeout launch'");
+        assert_eq!(local_with_path("systemd-analyze", &[], dir.0.as_os_str(), false), None);
+        assert_eq!(local_with_path("ping", &[], OsStr::new(":"), false), None);
+    }
+
+    #[test]
+    fn privileged_lookup_rejects_writable_paths() {
+        let dir = CommandPath::new("command-writable");
+        fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o777)).unwrap();
+        dir.script("timeout", "printf 'unexpected timeout launch'");
+        dir.script("ping", "exit 0");
+        assert_eq!(search_path(Some(dir.0.clone().into_os_string()), true), search_path(None, true));
+        assert_eq!(local_with_path("ping", &[], dir.0.as_os_str(), true), None);
+    }
+
     #[test]
     fn loopback() {
         assert_eq!(endpoint("0100007F:01BB").unwrap(), "[127.0.0.1]:443");
