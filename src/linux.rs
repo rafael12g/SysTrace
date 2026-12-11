@@ -2,14 +2,21 @@ use crate::energy::{self, Battery};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 pub fn read(path: impl AsRef<Path>) -> Option<String> {
-    Some(fs::read_to_string(path).ok()?.trim().to_owned())
+    let mut s = fs::read_to_string(path).ok()?;
+    s.truncate(s.trim_end().len());
+    Some(s)
 }
 pub fn number(path: impl AsRef<Path>) -> Option<u64> {
-    read(path)?.parse().ok()
+    // sysfs numeric attributes fit in one page and return the value in one read.
+    let mut buf = [0; 64];
+    let n = fs::File::open(path).ok()?.read(&mut buf).ok()?;
+    if n == buf.len() { return None; }
+    std::str::from_utf8(&buf[..n]).ok()?.trim().parse().ok()
 }
 pub fn dirs(path: impl AsRef<Path>) -> Vec<PathBuf> {
     let mut list: Vec<_> = fs::read_dir(path).into_iter().flatten().flatten().map(|e| e.path()).collect();
@@ -151,6 +158,8 @@ struct Hardware {
     temps: Vec<PathBuf>,
     disks: Vec<String>,
     cards: Vec<PathBuf>,
+    battery_paths: Vec<PathBuf>,
+    idle_paths: Vec<PathBuf>,
 }
 impl Hardware {
     fn detect() -> Self {
@@ -166,6 +175,9 @@ impl Hardware {
             }
         }
         hw.cards = dirs("/sys/class/drm");
+        hw.battery_paths = dirs("/sys/class/power_supply").into_iter()
+            .filter(|p| read(p.join("type")).as_deref() == Some("Battery")).collect();
+        hw.idle_paths = dirs("/sys/devices/system/cpu/cpu0/cpuidle");
         hw
     }
 }
@@ -215,7 +227,7 @@ impl Sampler {
         next.irq = field(&stat, "intr ");
         s.irq_s = self.prev.irq.zip(next.irq).and_then(|(a, b)| rate(a, b));
         if detailed {
-            next.idle = energy::idle_entries();
+            next.idle = energy::idle_entries(&self.hw.idle_paths);
             s.idle_entries_cpu0_s = self.prev.idle.zip(next.idle).and_then(|(a, b)| rate(a, b));
             s.gpus = self.hw.cards.iter().filter_map(|p| gpu(p)).collect();
         }
@@ -250,7 +262,7 @@ impl Sampler {
             s.rx_bps = external().map(|x| x.rx_bps).sum();
             s.tx_bps = external().map(|x| x.tx_bps).sum();
         }
-        s.batteries = energy::batteries();
+        s.batteries = energy::batteries(&self.hw.battery_paths);
         s.discharge_w = energy::watts(&s.batteries);
         self.prev = next;
         s

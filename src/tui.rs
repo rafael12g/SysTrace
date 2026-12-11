@@ -46,6 +46,7 @@ fn rate(n: Option<f64>) -> String {
 }
 fn bar(n: usize, pct: Option<f64>) -> Row {
     let filled = (pct.unwrap_or(0.).clamp(0., 100.) * n as f64 / 100.).round() as usize;
+    let filled = filled.max(usize::from(n > 0 && pct.is_some_and(|x| x > 0.)));
     vec![(if filled * 10 > n * 9 { 3 } else { 0 }, "━".repeat(filled)), (2, "┄".repeat(n - filled))]
 }
 fn render(rows: Vec<Row>, w: usize, h: usize, palette: &Palette) -> Vec<String> {
@@ -95,10 +96,11 @@ impl Ui {
         let stream = || self.history.iter().skip(self.history.len().saturating_sub(n)).map(|row| row[col]);
         let max = if col < 2 { 100. } else { stream().flatten().fold(0.001, f64::max) };
         let blocks = ['▁','▂','▃','▄','▅','▆','▇','█'];
-        let mut graph = " ".repeat(n.saturating_sub(self.history.len()));
+        let mut graph = String::new();
         graph.extend(stream().map(|v| match v {
             Some(x) => blocks[(x / max * 7.).round().clamp(0., 7.) as usize], None => '·',
         }));
+        graph.push_str(&" ".repeat(n.saturating_sub(self.history.len())));
         graph
     }
 
@@ -108,9 +110,11 @@ impl Ui {
         let n = (w.saturating_sub(23) / 2).min(42);
         let graph = w.saturating_sub(n + 23);
         let mut lines = vec![];
-        let uptime = s.uptime_s.unwrap_or_default() as u64;
-        lines.push(line(2, format!("  UP  {:02}h {:02}m     LOAD  {:?}    {} logical CPUs",
-            uptime / 3600, uptime / 60 % 60, s.load, s.cores.len())));
+        let uptime = s.uptime_s.map(|v| format!("{:02}h {:02}m", v as u64 / 3600, v as u64 / 60 % 60)).unwrap_or("—".into());
+        lines.push(line(2, format!("  UP  {uptime}     LOAD  {:?}    {} logical CPUs",
+            s.load, s.cores.len())));
+        let spacious = h >= 22 + s.gpus.len() + s.cores.len().div_ceil((w.saturating_sub(3) / 25).max(1));
+        if spacious { lines.push(vec![]); }
         for (i, label, value, suffix) in [
             (0, "CPU", s.cpu_pct, "%"), (1, "RAM", ram, "%"),
         ] {
@@ -131,8 +135,10 @@ impl Ui {
             cores
         };
         let cols = (w.saturating_sub(3) / 25).max(1);
-        lines.push(line(0, format!("  ┌ PROCESSOR   {}    {} IRQ/s", num(s.cpu_temp_c, "°C"), num(s.irq_s, ""))));
-        for chunk in cores.chunks(cols).take(h.saturating_sub(16).max(1)) {
+        if spacious { lines.push(vec![]); }
+        lines.push(vec![(0, "  ┌ PROCESSOR".into()), (1, format!("    {}    {} IRQ/s", num(s.cpu_temp_c, "°C"), num(s.irq_s, ""))),
+                        (2, "    / MHz".into())]);
+        for chunk in cores.chunks(cols) {
             let mut row = line(2, "  ");
             for (id, value) in chunk {
                 row.push((2, format!("{:>2} ", &id[3..])));
@@ -147,10 +153,12 @@ impl Ui {
                 g.card, g.runtime.as_deref().unwrap_or("—"), num(g.busy_pct.map(|v| v as f64), "%"),
                 gib(g.vram_bytes.map(|n| n / 1024)), gib(g.total_bytes.map(|n| n / 1024)))));
         }
+        if spacious { lines.push(vec![]); }
         lines.push(line(0, "  ┌ THROUGHPUT"));
         lines.push(vec![(1, format!("  DISK  R {:>12}   W {:>12}", rate(s.read_bps), rate(s.write_bps))),
                         (0, format!("   {}", self.spark(w.saturating_sub(44), 2)))]);
         lines.push(line(1, format!("  NET   ↓ {:>12}   ↑ {:>12}    {} interfaces", rate(s.rx_bps), rate(s.tx_bps), s.links.len())));
+        if spacious { lines.push(vec![]); }
         lines.push(line(0, "  ┌ POWER"));
         lines.extend(self.battery(s, w, false));
         lines
@@ -192,20 +200,20 @@ impl Ui {
 
     fn tasks(&mut self, h: usize) -> Vec<Row> {
         let q = self.query.to_lowercase();
-        let mut ps: Vec<_> = self.rows.iter().filter(|p| crate::matches_task(p, &q)).cloned().collect();
+        let mut ps: Vec<_> = self.rows.iter().filter(|p| q.is_empty() || crate::matches_task(p, &q)).collect();
         ps.sort_by(|a, b| match self.sort {
             1 => b.rss_kib.cmp(&a.rss_kib),
             2 => b.pss_kib.cmp(&a.pss_kib),
             3 => b.write_bytes.cmp(&a.write_bytes),
             _ => b.cpu_pct.partial_cmp(&a.cpu_pct).unwrap_or(std::cmp::Ordering::Equal),
         });
-        let mut rows = vec![line(0, format!("  /{}    {} matches    sort {}    g group   t tree   s sort",
+        let mut rows = vec![line(0, format!("  /{}    {} matches    sort {}    g group   t tree   s sort   PSS every ≥10s",
             clean(&self.query), ps.len(), if self.group { "PSS" } else { ["CPU", "RSS", "PSS", "WRITES"][self.sort] }))];
         let count = h.saturating_sub(4).max(1);
         let mib = |x: Option<u64>| num(x.map(|n| n as f64 / 1024.), "");
         self.selected = None;
         if self.group {
-            let groups = process::groups(&ps);
+            let groups = process::group_refs(&ps);
             self.cursor = self.cursor.min(groups.len().saturating_sub(1));
             rows.push(line(2, "  APPLICATION                UID    PSS MiB   COVERAGE     CPU"));
             for g in groups.iter().skip(self.cursor).take(count) {
@@ -215,12 +223,12 @@ impl Ui {
             rows.push(line(2, "  PSS requires complete coverage. Shared pages are apportioned."));
             return rows;
         }
-        let order = if self.tree { process::tree(&ps) } else { (0..ps.len()).map(|i| (i, 0)).collect() };
+        let order = if self.tree { process::tree_refs(&ps) } else { (0..ps.len()).map(|i| (i, 0)).collect() };
         self.cursor = self.cursor.min(order.len().saturating_sub(1));
         rows.push(line(2, "      PID S TASK                  CPU%    RSS MiB   PSS MiB   THR OWNER          CPU s"));
         let start = (self.cursor + 1).saturating_sub(count);
         for (j, &(i, depth)) in order.iter().enumerate().skip(start).take(count) {
-            let p = &ps[i];
+            let p = ps[i];
             let selected = j == self.cursor;
             if selected { self.selected = Some((p.pid, p.start)); }
             let name = format!("{}{}", "· ".repeat(depth.min(6)), clean(&p.name));
@@ -230,7 +238,7 @@ impl Ui {
                     mib(p.rss_kib), mib(p.pss_kib), p.threads, clean(&p.owner), p.cpu_s)));
         }
         if let Some(&(i, _)) = order.get(self.cursor) {
-            let p = &ps[i];
+            let p = ps[i];
             rows.push(line(2, format!("  Shared proxy {} MiB   read {} MiB   written {} MiB   k terminate",
                 mib(p.shared_kib), mib(p.read_bytes.map(|n| n / 1024)), mib(p.write_bytes.map(|n| n / 1024)))));
             rows.push(line(2, format!("  {}", clean(p.cgroup.as_deref().unwrap_or("-")))));
@@ -365,13 +373,15 @@ pub fn run(action: Action, cfg: Settings, palette: Palette) -> Result<()> {
     let mut due = Instant::now();
     let mut page = 255;
     let mut gap = false;
+    let mut next_pss = Instant::now();
+    let mut pss_cache = HashMap::new();
     loop {
         let changed = page != ui.page;
         page = ui.page;
         let tick = !ui.paused && Instant::now() >= due;
         if tick {
             let last = sample.discharge_w;
-            sample = sampler.sample(!cfg.eco || page == 2);
+            sample = sampler.sample((!cfg.eco && page == 0) || page == 2);
             let power = if gap { None } else { last.zip(sample.discharge_w).map(|(a,b)| (a+b)/2.) };
             gap = false;
             ui.power.push(sample.elapsed_s, sample.interval_s, power);
@@ -383,7 +393,19 @@ pub fn run(action: Action, cfg: Settings, palette: Palette) -> Result<()> {
         }
         if tick || changed {
             match page {
-                1 => ui.rows = process::scan(&mut ui.previous, true),
+                1 => {
+                    let refresh = Instant::now() >= next_pss;
+                    ui.rows = process::scan(&mut ui.previous, refresh);
+                    if refresh {
+                        pss_cache.clear();
+                        for p in &ui.rows { pss_cache.insert((p.pid, p.start), p.pss_kib); }
+                        next_pss = Instant::now() + Duration::from_secs(10);
+                    } else {
+                        for p in &mut ui.rows {
+                            p.pss_kib = pss_cache.get(&(p.pid, p.start)).copied().flatten();
+                        }
+                    }
+                }
                 2 => ui.info = energy::info(),
                 3 => ui.net = Some(network::inspect(None)?),
                 _ => {}

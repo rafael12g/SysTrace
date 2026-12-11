@@ -53,8 +53,8 @@ pub fn battery(name: String, data: &str) -> Option<Battery> {
     })
 }
 
-pub fn batteries() -> Vec<Battery> {
-    dirs("/sys/class/power_supply").into_iter().filter_map(|p| {
+pub fn batteries(paths: &[std::path::PathBuf]) -> Vec<Battery> {
+    paths.iter().filter_map(|p| {
         battery(p.file_name()?.to_str()?.into(), &read(p.join("uevent"))?)
     }).collect()
 }
@@ -136,8 +136,7 @@ pub fn info() -> PowerInfo {
     out
 }
 
-pub fn idle_entries() -> Option<u64> {
-    let paths = dirs("/sys/devices/system/cpu/cpu0/cpuidle");
+pub fn idle_entries(paths: &[std::path::PathBuf]) -> Option<u64> {
     if paths.is_empty() { return None; }
     paths.iter().map(|p| number(p.join("usage"))).sum()
 }

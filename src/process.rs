@@ -118,6 +118,10 @@ pub struct Group {
 }
 
 pub fn groups(rows: &[Process]) -> Vec<Group> {
+    group_refs(&rows.iter().collect::<Vec<_>>())
+}
+
+pub fn group_refs(rows: &[&Process]) -> Vec<Group> {
     let mut map = BTreeMap::<_, Vec<_>>::new();
     for p in rows { map.entry((p.uid, &p.app)).or_default().push(p); }
     let mut result: Vec<_> = map.into_iter().map(|((uid, app), ps)| Group {
@@ -131,6 +135,10 @@ pub fn groups(rows: &[Process]) -> Vec<Group> {
 }
 
 pub fn tree(rows: &[Process]) -> Vec<(usize, usize)> {
+    tree_refs(&rows.iter().collect::<Vec<_>>())
+}
+
+pub fn tree_refs(rows: &[&Process]) -> Vec<(usize, usize)> {
     let mut children = HashMap::<_, Vec<usize>>::new();
     let ids: HashSet<_> = rows.iter().map(|p| p.pid).collect();
     let mut stack = Vec::new();
