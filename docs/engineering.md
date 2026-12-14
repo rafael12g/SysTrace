@@ -8,6 +8,10 @@ The terminal uses Linux termios, poll, SIGWINCH and ANSI directly. This alpha wa
 
 The CLI uses Clap's derive API without its color backend. Serde JSON provides one document per command, configuration and file storage. No database or background writer. Names allow 1–64 ASCII letters, digits, hyphens or underscores. New state directories use mode 0700 and new files 0600. Existing files are never overwritten. Only completed benchmarks are written. Interrupted writes can leave a partial file. Live views make no persistent writes. Benchmark memory grows with samples, up to 86,400 intervals per run. Do not extrapolate the dashboard footprint to long recordings or large socket tables.
 
+External probes look up `timeout` and their command in the absolute entries of `PATH`, using the system default search path when `PATH` is unset. They retain a four-second timeout. If either executable is unavailable, optional results stay unavailable and an explicit `network --ping` reports an error.
+
+Privileged runs search the NixOS system directories `/run/wrappers/bin` and `/run/current-system/sw/bin`, followed by the system default search path. SysTrace checks root ownership and group/other write permissions along each path, including symlink targets, and accepts writable mode bits on read-only mounts. Child processes receive the filtered system search path.
+
 ## Data dictionary
 
 | Metric | Source and calculation | Limit |
